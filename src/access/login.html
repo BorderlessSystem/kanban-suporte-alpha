@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tela de Login</title>
+  <link rel="stylesheet" href="../css/login.css">
+</head>
+<body>
+    <div class="container">
+        <div class="login-box">
+        <h2>Acesso</h2>
+        <p class="subtitle">Entre com suas credenciais para acessar sua conta</p>
+            <form>
+                <input type="email" placeholder="Email Address" required>
+                <div class="password-wrapper">
+                <input type="password" placeholder="Password" required>
+                <span class="toggle-password">&#128065;</span>
+                </div>
+                <div class="options">
+                <label>
+                    <input type="checkbox"> Lembrar-me
+                </label>
+                <a href="./change-password.html">Esqueceu sua senha?</a>
+                </div>
+                <button type="submit">Acessar</button>
+                <p class="register">Não possui uma conta? <a href="#" id="openModal">Crie uma agora mesmo</a></p>
+            </form>
+        </div>
+        <!-- Modal de Cadastro -->
+        <div class="modal-overlay" id="modal">
+            <div class="modal-box">
+                <h3>Escolha uma opção de cadastro</h3>
+                <button class="modal-btn" id="btnEmpresa">Cadastrar Empresa (CNPJ)</button>
+                <button class="modal-btn" id="btnCliente">Cadastrar Cliente (CPF)</button>
+                <button class="modal-close" id="closeModal">Cancelar</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const modal = document.getElementById('modal');
+        const openModal = document.getElementById('openModal');
+        const closeModal = document.getElementById('closeModal');
+
+        openModal.addEventListener('click', function(e) {
+            e.preventDefault();
+            modal.style.display = 'flex';
+        });
+
+        closeModal.addEventListener('click', function() {
+            modal.style.display = 'none';
+        });
+
+        // Fecha o modal ao clicar fora do conteúdo
+        window.addEventListener('click', function(e) {
+            if (e.target === modal) {
+            modal.style.display = 'none';
+            }
+        });
+
+        // Redirecionamentos
+        document.getElementById('btnEmpresa').addEventListener('click', function() {
+            window.location.href = './register-company.html';
+        });
+        document.getElementById('btnCliente').addEventListener('click', function() {
+            window.location.href = './register-client.html';
+        });
+    </script>
+
+</body>
+</html>

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cadastrar Empresa</title>
+  <link rel="stylesheet" href="../css/login.css">
+</head>
+<body>
+  <div class="container" style="max-width:560px;">
+    <div class="login-box">
+      <h2>Cadastro de Empresa</h2>
+      <p class="subtitle">Preencha os dados da empresa</p>
+      <form id="form-company">
+        <input type="text" id="cmp-name" placeholder="Nome da Empresa" required>
+        <input type="text" id="cmp-cnpj" placeholder="CNPJ" required>
+        <input type="email" id="cmp-email" placeholder="Email" required>
+        <input type="text" id="cmp-phone" placeholder="Telefone (opcional)">
+        <input type="text" id="cmp-address" placeholder="Endereço (opcional)">
+        <hr style="margin:10px 0; border:none; border-top:1px solid #ddd;">
+        <label style="display:block; text-align:left; margin-bottom:8px; color:#2c3e50; font-weight:600;">Dados do proprietário (obrigatório)</label>
+        <input type="text" id="own-name" placeholder="Nome do proprietário" required>
+        <input type="email" id="own-email" placeholder="Email do proprietário" required>
+        <input type="password" id="own-password" placeholder="Senha do proprietário" required>
+        <button type="submit">Salvar Empresa</button>
+        <p class="register" style="margin-top:14px;"><a href="./login.html">Voltar ao login</a></p>
+      </form>
+    </div>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script type="module">
+    import { getSupabase } from '../utils/supabaseClient.js';
+    import { validateCNPJ, formatCNPJ } from '../utils/validators.js';
+
+    const cnpjInput = document.getElementById('cmp-cnpj');
+    cnpjInput.addEventListener('input', () => { cnpjInput.value = formatCNPJ(cnpjInput.value); });
+
+    document.getElementById('form-company').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const supabase = getSupabase();
+      if (!supabase) { alert('Backend indisponível. Configure Supabase.'); return; }
+
+      const name = document.getElementById('cmp-name').value.trim();
+      const cnpj = document.getElementById('cmp-cnpj').value.trim();
+      const email = document.getElementById('cmp-email').value.trim();
+      const phone = document.getElementById('cmp-phone').value.trim();
+      const address = document.getElementById('cmp-address').value.trim();
+      if (!validateCNPJ(cnpj)) { alert('CNPJ inválido'); return; }
+
+      // 1. Criar empresa
+      const { data: company, error: companyErr } = await supabase.from('companies').insert({ name, cnpj: cnpj.replace(/\D/g, ''), email, status: 'ativo' }).select('id').single();
+      if (companyErr) { alert('Erro ao salvar empresa: ' + companyErr.message); return; }
+
+      const ownName = document.getElementById('own-name').value.trim();
+      const ownEmail = document.getElementById('own-email').value.trim();
+      const ownPassword = document.getElementById('own-password').value;
+
+      // 2. Criar usuário Auth
+      const { data: authUser, error: authErr } = await supabase.auth.signUp({ email: ownEmail, password: ownPassword });
+      if (authErr) { 
+        // Rollback: deletar empresa se auth falhar
+        await supabase.from('companies').delete().eq('id', company.id);
+        alert('Usuário proprietário: ' + authErr.message); 
+        return; 
+      }
+
+      // 3. Criar profile usando UUID do Auth
+      const userId = authUser.user.id; // UUID do Supabase Auth
+      const { error: userErr } = await supabase.from('users').insert({ 
+        id: userId, 
+        name: ownName, 
+        email: ownEmail, 
+        role: 'proprietario', 
+        company_id: company.id 
+      });
+      if (userErr) { 
+        // Rollback: deletar empresa e usuário auth se profile falhar
+        await supabase.from('companies').delete().eq('id', company.id);
+        await supabase.auth.admin.deleteUser(userId);
+        alert('Registro do proprietário: ' + userErr.message); 
+        return; 
+      }
+
+      // 4. Salvar contato opcional da empresa
+      if (phone || address) {
+        const { error: contactErr } = await supabase.from('client_details').insert({ phone, address, company_id: company.id });
+        if (contactErr) {
+          // Não é crítico, apenas log
+          console.warn('Erro ao salvar contato da empresa:', contactErr.message);
+        }
+      }
+      alert('Empresa cadastrada com sucesso!');
+      window.location.href = './login.html';
+    });
+  </script>
+</body>
+</html>
+
+

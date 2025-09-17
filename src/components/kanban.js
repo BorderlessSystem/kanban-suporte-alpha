@@ -1,3 +1,8 @@
+import { usuarioPodeFinalizarObservacao as permissaoFinalizar } from '../utils/permissions.js';
+import { allowDrop as allowDropUtil, drag as dragUtil } from '../utils/dragdrop.js';
+import { getSupabase } from '../utils/supabaseClient.js';
+import { toFrontStatus, toDbStatus, toClassPriority } from '../utils/statusMap.js';
+
 let usuarioAtual = "suporte-1";
 let ultimoTicketSelecionado = null;
 
@@ -82,15 +87,14 @@ function closeTicketDetails() {
 }
 window.closeTicketDetails = closeTicketDetails;
 
-// Controle de permissões (exemplo simples)
-const administradores = ["admin", "suporte-1"]; // Ajuste conforme sua lógica de usuários
+// Permissões (usando módulo utils)
 function usuarioPodeFinalizarObservacao() {
-  return administradores.includes(usuarioAtual);
+  return permissaoFinalizar(usuarioAtual);
 }
 
-// Drag & Drop
-window.allowDrop = function(ev) { ev.preventDefault(); };
-window.drag = function(ev) { ev.dataTransfer.setData("text", ev.target.id); };
+// Drag & Drop (usando módulo utils)
+window.allowDrop = function(ev) { allowDropUtil(ev); };
+window.drag = function(ev) { dragUtil(ev); };
 window.drop = function(ev) {
   ev.preventDefault();
   const ticketId = ev.dataTransfer.getData("text");
@@ -139,9 +143,26 @@ window.drop = function(ev) {
     if (destino === "observacao") {
       ticket.setAttribute("data-observador", usuarioAtual);
     }
-    if (destino === "em-andamento" || destino === "observacao") {
-      ticket.onclick = () => showTicketDetails(ticket);
-    }
+    // Clique tratado por delegação; não atribuímos handlers por elemento
+
+    // Persistência (best-effort)
+    (async () => {
+      const supabase = getSupabase();
+      if (!supabase) return;
+      const dbNew = toDbStatus(destino);
+      const idNum = parseInt(ticket.id.replace('ticket-', ''), 10);
+      const updates = { status: dbNew };
+      if (dbNew === 'andamento') updates.assigned_user_id = null; // pode setar após auth
+      if (dbNew === 'observacao') updates.observed_by_user_id = null; // idem
+      await supabase.from('tickets').update(updates).eq('id', idNum);
+      await supabase.from('ticket_logs').insert({
+        ticket_id: idNum,
+        user_id: null,
+        old_status: toDbStatus(origem),
+        new_status: dbNew,
+        action: `move:${origem}->${destino}`
+      });
+    })();
   } else {
     alert(`Movimentação inválida de "${capitalizar(origem)}" para "${capitalizar(destino)}".`);
   }
@@ -189,13 +210,105 @@ window.confirmarAcao = function(acao) {
   }
 };
 
-// Ativa clique em colunas permitidas
-export function iniciarKanban() {
-  ativarDetalhamentoParaColunasPermitidas();
+// --------- Carregamento e renderização dinâmica de tickets ---------
+
+function obterContêineresPorStatus() {
+  return {
+    pendente: document.querySelector('[data-status="pendente"] .column-content'),
+    "em-andamento": document.querySelector('[data-status="em-andamento"] .column-content'),
+    resolvido: document.querySelector('[data-status="resolvido"] .column-content'),
+    observacao: document.querySelector('[data-status="observacao"] .column-content')
+  };
 }
-window.addEventListener('DOMContentLoaded', () => {
-  ativarDetalhamentoParaColunasPermitidas();
-});
+
+function criarElementoTicket(ticket) {
+  const el = document.createElement('div');
+  el.className = `ticket ${ticket.priority}`;
+  el.id = ticket.id;
+  el.draggable = true;
+  el.innerHTML = `
+    <div class="ticket-title">${ticket.title}</div>
+    <div class="ticket-client">${ticket.client}</div>
+    <div class="ticket-datetime">${ticket.datetime}</div>
+  `;
+  el.addEventListener('dragstart', (ev) => window.drag(ev));
+  return el;
+}
+
+async function carregarTickets() {
+  const supabase = getSupabase();
+  try {
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('tickets')
+        .select('id, title, status, priority, created_at, client_details:user_id ( id ), company_id');
+      if (error) throw error;
+      const mapped = (data || []).map((t) => ({
+        id: `ticket-${t.id}`,
+        title: t.title,
+        client: `#${t.client_details?.id || '---'} - Cliente`,
+        datetime: new Date(t.created_at).toLocaleString(),
+        priority: toClassPriority(t.priority || 'baixa'),
+        status: toFrontStatus(t.status || 'novo')
+      }));
+      if (mapped.length) return mapped;
+    }
+  } catch (e) {
+    // cai para o fallback
+  }
+  try {
+    const resp = await fetch('./src/data/tickets.json', { cache: 'no-store' });
+    if (!resp.ok) throw new Error('Falha ao carregar tickets');
+    return await resp.json();
+  } catch (e) {
+    return [
+      { id: 'ticket-1', title: 'Login não funciona', client: '#001 - João da Silva', datetime: '30/05/2025 - 14:32', priority: 'prioridade-baixa', status: 'pendente' },
+      { id: 'ticket-2', title: 'Erro na página inicial', client: '#002 - Maria Souza', datetime: '30/05/2025 - 15:05', priority: 'prioridade-media', status: 'pendente' },
+      { id: 'ticket-3', title: 'Problema com pagamento', client: '#003 - Carlos Alberto', datetime: '30/05/2025 - 15:25', priority: 'prioridade-alta', status: 'pendente' }
+    ];
+  }
+}
+
+function renderizarTickets(tickets) {
+  const containers = obterContêineresPorStatus();
+  const fragments = {
+    pendente: document.createDocumentFragment(),
+    "em-andamento": document.createDocumentFragment(),
+    resolvido: document.createDocumentFragment(),
+    observacao: document.createDocumentFragment()
+  };
+  for (const t of tickets) {
+    const el = criarElementoTicket(t);
+    const destino = fragments[t.status] ? t.status : 'pendente';
+    fragments[destino].appendChild(el);
+  }
+  Object.keys(fragments).forEach((k) => {
+    if (containers[k]) {
+      containers[k].innerHTML = '';
+      containers[k].appendChild(fragments[k]);
+    }
+  });
+}
+
+function configurarDelegacaoClique() {
+  const containers = document.querySelectorAll('.column-content');
+  containers.forEach((col) => {
+    col.addEventListener('click', (ev) => {
+      const ticket = ev.target.closest('.ticket');
+      if (!ticket) return;
+      const coluna = col.parentElement.getAttribute('data-status');
+      if (coluna === 'em-andamento' || coluna === 'observacao') {
+        showTicketDetails(ticket);
+      }
+    });
+  });
+}
+
+export async function iniciarKanban() {
+  const tickets = await carregarTickets();
+  renderizarTickets(tickets);
+  configurarDelegacaoClique();
+}
 
 // Submenu lateral
 const submenuTicket = document.getElementById('submenu-ticket');

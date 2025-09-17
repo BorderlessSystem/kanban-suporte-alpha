@@ -1,0 +1,31 @@
+[
+  {
+    "id": "ticket-1",
+    "title": "Login não funciona",
+    "client": "#001 - João da Silva",
+    "datetime": "30/05/2025 - 14:32",
+    "priority": "prioridade-baixa",
+    "status": "pendente"
+  },
+  {
+    "id": "ticket-2",
+    "title": "Erro na página inicial",
+    "client": "#002 - Maria Souza",
+    "datetime": "30/05/2025 - 15:05",
+    "priority": "prioridade-media",
+    "status": "pendente"
+  },
+  {
+    "id": "ticket-3",
+    "title": "Problema com pagamento",
+    "client": "#003 - Carlos Alberto",
+    "datetime": "30/05/2025 - 15:25",
+    "priority": "prioridade-alta",
+    "status": "pendente"
+  }
+]
+
+
+
+
+

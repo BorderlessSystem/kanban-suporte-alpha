@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cadastrar Cliente (PF)</title>
+  <link rel="stylesheet" href="../css/login.css">
+</head>
+<body>
+  <div class="container" style="max-width:560px;">
+    <div class="login-box">
+      <h2>Cadastro de Cliente (PF)</h2>
+      <p class="subtitle">Dados do usuário e detalhes do cliente</p>
+      <form id="form-client">
+        <!-- users -->
+        <input type="text" id="usr-name" placeholder="Nome" required>
+        <input type="email" id="usr-email" placeholder="Email" required>
+        <input type="password" id="usr-password" placeholder="Senha" required>
+        <!-- client_details -->
+        <input type="text" id="cli-cpf" placeholder="CPF" required>
+        <input type="text" id="cli-phone" placeholder="Telefone" required>
+        <input type="text" id="cli-address" placeholder="Endereço" required>
+        <button type="submit">Salvar Cliente</button>
+        <p class="register" style="margin-top:14px;"><a href="./login.html">Voltar ao login</a></p>
+      </form>
+    </div>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script type="module">
+    import { getSupabase } from '../utils/supabaseClient.js';
+    import { validateCPF, formatCPF } from '../utils/validators.js';
+
+    const cpfInput = document.getElementById('cli-cpf');
+    cpfInput.addEventListener('input', () => { cpfInput.value = formatCPF(cpfInput.value); });
+
+    document.getElementById('form-client').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const supabase = getSupabase();
+      if (!supabase) { alert('Backend indisponível. Configure Supabase.'); return; }
+
+      const name = document.getElementById('usr-name').value.trim();
+      const email = document.getElementById('usr-email').value.trim();
+      const password = document.getElementById('usr-password').value;
+      const cpf = document.getElementById('cli-cpf').value.trim();
+      const phone = document.getElementById('cli-phone').value.trim();
+      const address = document.getElementById('cli-address').value.trim();
+
+      if (!validateCPF(cpf)) { alert('CPF inválido'); return; }
+
+      // 1. Criar usuário Auth
+      const { data: authUser, error: authErr } = await supabase.auth.signUp({ email, password });
+      if (authErr) { alert('Erro ao criar usuário: ' + authErr.message); return; }
+
+      // 2. Criar profile usando UUID do Auth
+      const userId = authUser.user.id; // UUID do Supabase Auth
+      const { error: userErr } = await supabase.from('users').insert({ 
+        id: userId, 
+        name, 
+        email, 
+        role: 'cliente_pf', 
+        company_id: null 
+      });
+      if (userErr) { 
+        // Rollback: deletar usuário auth se profile falhar
+        await supabase.auth.admin.deleteUser(userId);
+        alert('Erro ao registrar usuário: ' + userErr.message); 
+        return; 
+      }
+
+      // 3. Salvar detalhes do cliente
+      const { error: detErr } = await supabase.from('client_details').insert({ 
+        user_id: userId, 
+        company_id: null, 
+        phone, 
+        address 
+      });
+      if (detErr) { 
+        // Rollback: deletar usuário auth e profile se detalhes falharem
+        await supabase.from('users').delete().eq('id', userId);
+        await supabase.auth.admin.deleteUser(userId);
+        alert('Erro ao salvar detalhes do cliente: ' + detErr.message); 
+        return; 
+      }
+
+      alert('Cliente cadastrado com sucesso!');
+      window.location.href = './login.html';
+    });
+  </script>
+</body>
+</html>
+
+
